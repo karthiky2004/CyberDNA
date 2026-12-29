@@ -1,0 +1,65 @@
+<!doctype html><html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>CyberDNA | Static analysis</title>
+<style>
+*{box-sizing:border-box}body{background:#0a111b;color:#e9f2fe;font:15px/1.55 system-ui;margin:0}main{max-width:1160px;margin:auto;padding:4vw 3vw}
+header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding-bottom:23px;border-bottom:1px solid #2a394b;margin-bottom:30px;font-size:23px;font-weight:700}
+em,b{color:#51dfc3;font-style:normal}small,label{color:#9bb1c8;font:12px monospace;letter-spacing:1px}header small{margin-left:auto}
+section,aside{background:#111e2c;border:1px solid #26394c;border-radius:15px;padding:22px;min-width:0}
+section{margin-bottom:16px}button,input{border:1px solid #36485c;background:#19293c;color:inherit;font:inherit;border-radius:8px;padding:10px 14px;max-width:100%}
+button{cursor:pointer}button:hover,.active{border-color:#51dfc3}strong button{background:#51dfc3;color:#062521;font-weight:bold}h1,h2{line-height:1.2;overflow-wrap:anywhere;margin:10px 0 18px}h2{font-size:18px}p{color:#a7bacf}
+.grid{display:grid;grid-template-columns:285px 1fr;gap:18px;align-items:start}.item{display:block;text-align:left;width:100%;margin-top:10px;overflow-wrap:anywhere}
+#list{max-height:65vh;overflow:auto}code{font-size:13px;color:#aabfd1;overflow-wrap:anywhere}#msg{color:#ffbd7f}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0}.stats div{background:#0a1522;padding:14px;border-radius:9px}.stats b{display:block;font-size:20px}
+svg{width:100%}table{width:100%;font-size:14px;text-align:left}td,th{padding:6px;border-bottom:1px solid #26394c}pre{max-height:250px;overflow:auto}progress{accent-color:#51dfc3;width:40%}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}#list{max-height:190px}section,aside{padding:14px}table{font-size:12px}}
+</style>
+<main><header><svg style="width:36px" viewBox="0 0 36 36" fill="none" stroke-width="3"><path stroke="#51dfc3" d="M4 3 C4 27 32 9 32 33"/><path stroke="#8ba7ff" d="M32 3 C32 27 4 9 4 33"/><path stroke="#51dfc3" stroke-width="2" d="M6 7H30M10 12H26M10 24H26M6 29H30"/></svg><span>Cyber<em>DNA</em></span><small>LOCAL LAB / PE ANALYSIS</small></header>
+<form id="login"><h1>Open your workspace</h1><p>Enter the access key printed by the local server.</p><input id="key" type=password required placeholder="Session key" autocomplete=off> <strong><button>Unlock</button></strong></form>
+<div id="msg" role=alert></div>
+<div hidden id="workspace"><section><div class=row><strong><button id="pick">＋ Analyze PE file</button></strong><input type=file id="file" hidden><button id="demo">Load demo</button><button onclick="location.reload()">Lock</button><small>EXE / DLL · 16 MiB · STATIC ONLY</small></div></section>
+<div class=grid><aside><h2 id="total">History</h2><input id="filter" placeholder="Find name, hash or cluster"><div id="list"></div></aside><div id="view"></div></div></div></main>
+<script>
+const $=id=>document.getElementById(id), esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+let rows=[],current,token
+async function api(path,method='GET',body){
+ $('msg').textContent=''
+ let res=await fetch('/'+path,{method,body,headers:{'X-Key':token}})
+ if(!res.ok)throw Error(({401:'Check the access key',429:'Too many requests. Wait one minute.',422:'Unsupported or malformed PE',413:'File exceeds 16 MiB'})[res.status]||'Request failed')
+ return path.startsWith('pdf/')?res.blob():res.json()
+}
+window.onunhandledrejection=e=>$('msg').textContent=e.reason.message
+$('login').onsubmit=async e=>{e.preventDefault();token=$('key').value;await refresh();$('key').value='';$('login').hidden=true;$('workspace').hidden=false}
+$('demo').onclick=async()=>refresh((await api('demo','POST'))[0])
+$('pick').onclick=()=>$('file').click()
+$('file').onchange=async()=>{let f=$('file').files[0];$('file').value='';if(f)await refresh(await api('analyze?name='+encodeURIComponent(f.name),'POST',f))}
+$('filter').oninput=list
+function list(){
+ $('total').textContent='History · '+rows.length
+ $('list').innerHTML=rows.filter(r=>(r.name+r.sha+r.cluster).toLowerCase().includes($('filter').value.toLowerCase())).map(r=>'<button class="item '+(current?.sha===r.sha?'active':'')+'" onclick="show(\''+r.sha+'\')">'+esc(r.name)+'<br><small>'+r.sha.slice(0,10)+' · '+r.cluster+'</small></button>').join('')
+}
+async function refresh(id){
+ rows=await api('history')
+ if(rows.length)return show(id||rows[0].sha)
+ list();$('view').innerHTML='<section><h1>Start a comparison</h1><p>Analyze two Windows files or load five synthetic fixtures to explore fingerprints and similarity clusters.</p></section>'
+}
+function graph(matches){
+ if(!matches.length)return ''
+ let h=matches.length*34+16
+ return '<svg viewBox="0 0 530 '+h+'">'+matches.map((m,i)=>{
+ let y=i*34+24
+ return '<path d="M25 '+h/2+' C150 '+h/2+' 140 '+y+' 270 '+y+'" fill="none" stroke="'+(m.score>=95?'#51dfc3':'#728fbd')+'" stroke-width="2"/><circle cx="270" cy="'+y+'" r="5" fill="#8ba7ff"/><text x="286" y="'+(y+5)+'" fill="#c9dbee" font-family="monospace">'+m.sha.slice(0,10)+' · '+m.score+'%</text>'
+ }).join('')+'<circle cx="25" cy="'+h/2+'" r="11" fill="#51dfc3"/></svg>'
+}
+async function show(id){
+ let r=current=await api('result/'+id);list()
+ let bars=Array.from({length:256},(_,i)=>{let v=Math.min(72,240*r.features['byte'+i]);return '<rect x="'+i*3+'" y="'+(75-v)+'" width="2" height="'+(1+v)+'" fill="'+(i%32<16?'#51dfc3':'#8ba7ff')+'"/>'}).join('')
+ $('view').innerHTML='<section><small>'+r.date+' / '+r.ms+' ms</small><h1>'+esc(r.name)+'</h1><b>'+esc(r.prediction)+'</b><p>SHA-256<br><code>'+id+'</code></p><div class=stats>'+['BITS','BYTES','ENTROPY','IMPORTS'].map((k,i)=>'<div><small>'+k+'</small><b>'+[r.bits,r.length,r.entropy,r.imports.length][i]+'</b></div>').join('')+'</div><small>BYTE DISTRIBUTION / 00 – FF</small><svg viewBox="0 0 768 80">'+bars+'</svg><p>'+esc(r.flags.join(' · ')||'No rule flags')+'. Static findings cannot establish safety.</p><div class=row><button onclick="download(true)">PDF report</button><button onclick="download(false)">Feature JSON</button><button onclick="erase()">Delete</button></div></section>'+
+ '<section><h2>Closest fingerprints</h2>'+graph(r.matches)+r.matches.map(m=>'<button class=item onclick="show(\''+m.sha+'\')"><progress max=100 value="'+Math.max(0,m.score)+'"></progress>   <b>'+m.score+'%</b>   '+esc(m.name)+'</button>').join('')+'<p>Cosine similarity measures shared features. It does not prove common ancestry. Demo records are compared separately.</p></section>'+
+ '<section><h2>PE sections</h2><table><tr><th>Name</th><th>Access</th><th>Bytes</th><th>Entropy</th></tr>'+r.sections.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+s.permissions+'</td><td>'+s.size+'</td><td>'+s.entropy+'</td></tr>').join('')+'</table><h2>Imported functions</h2><pre>'+esc(r.imports.join('\n')||'None parsed')+'</pre></section>'
+}
+async function erase(){if(confirm('Delete this record?')){await api('result/'+current.sha,'DELETE');refresh()}}
+async function download(pdf){
+ let a=document.createElement('a');a.download=current.sha+(pdf?'.pdf':'.json')
+ a.href=URL.createObjectURL(pdf?await api('pdf/'+current.sha):new Blob([JSON.stringify(current,null,2)]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+</script></html>
